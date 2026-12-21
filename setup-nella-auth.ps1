@@ -13,9 +13,13 @@ $script:ExpectedGithubAccount = 'nvey2397'
 $script:ExpectedOrigin = 'git@github-nella:nvey2397/nella-vey.git'
 $script:GitExe = (Get-Command git.exe -ErrorAction Stop).Source
 $script:GitRoot = Split-Path (Split-Path $script:GitExe)
-$script:GpgExe = Join-Path $script:GitRoot 'usr\bin\gpg.exe'
-$script:GpgConf = Join-Path $script:GitRoot 'usr\bin\gpgconf.exe'
-$script:GpgPreset = Join-Path $script:GitRoot 'usr\lib\gnupg\gpg-preset-passphrase.exe'
+$gpgCandidates = @(
+    'C:\Program Files\Git\usr\bin\gpg.exe',
+    (Join-Path $script:GitRoot 'usr\bin\gpg.exe')
+)
+$script:GpgExe = $gpgCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+$script:GpgConf = 'C:\Program Files\Git\usr\bin\gpgconf.exe'
+$script:GpgPreset = 'C:\Program Files\Git\usr\lib\gnupg\gpg-preset-passphrase.exe'
 $script:SshExe = (Get-Command ssh.exe -ErrorAction Stop).Source
 $script:SshKeygen = (Get-Command ssh-keygen.exe -ErrorAction Stop).Source
 $script:AgentConfigPath = Join-Path $env:USERPROFILE '.gnupg\gpg-agent.conf'
@@ -90,8 +94,8 @@ function Invoke-GpgPreset {
     $startInfo.RedirectStandardInput = $true
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
-    $startInfo.WorkingDirectory = Join-Path $script:GitRoot 'usr\bin'
-    $gitBin = Join-Path $script:GitRoot 'usr\bin'
+    $gitBin = 'C:\Program Files\Git\usr\bin'
+    $startInfo.WorkingDirectory = $gitBin
     $startInfo.EnvironmentVariables['PATH'] = "$gitBin;$($env:PATH)"
 
     $process = New-Object System.Diagnostics.Process
