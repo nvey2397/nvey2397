@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+*secrets*.json
+*.pem
+*.p12
+*.pfx
+id_ed25519*
