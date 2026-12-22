@@ -6,11 +6,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:RepoRoot = $PSScriptRoot
-$script:SecretsPath = Join-Path $env:USERPROFILE '_grynibor-secrets\gmail-coworkers-secrets.json'
-$script:RecordName = 'gmail-agent-01'
+$script:SecretsPath = Join-Path $env:USERPROFILE '_grynibor-secrets\.virtual-coworker-secrets.json'
+$script:RecordName = 'virtual-coworker-01'
 $script:ExpectedCharacter = 'Nella Vey'
 $script:ExpectedGithubAccount = 'nvey2397'
-$script:ExpectedOrigin = 'git@github-nella:nvey2397/nella-vey.git'
+$script:ExpectedOrigin = 'git@github-nella:nvey2397/nvey2397.git'
 $script:GitExe = (Get-Command git.exe -ErrorAction Stop).Source
 $script:GitRoot = Split-Path (Split-Path $script:GitExe)
 $gpgCandidates = @(
@@ -37,7 +37,7 @@ function Get-NellaAccount {
     }
 
     $account = $recordProperty.Value
-    if ($account.character -ne $script:ExpectedCharacter) {
+    if ($account.identity.display_name -ne $script:ExpectedCharacter) {
         throw 'The expected Nella Vey account record was not found.'
     }
     if ($account.github.ssh_authentication_key.github_account -ne $script:ExpectedGithubAccount) {
@@ -181,7 +181,8 @@ function Set-SshHostBlock {
         }
         if ($matches.Count -eq 1) {
             $oldBlock = $matches[0].Value
-            $content = $content.Remove($matches[0].Index, $matches[0].Length).Insert($matches[0].Index, $block)
+            $replacement = $block + [Environment]::NewLine
+            $content = $content.Remove($matches[0].Index, $matches[0].Length).Insert($matches[0].Index, $replacement)
         } else {
             if ($content.Length -gt 0 -and -not $content.EndsWith([Environment]::NewLine)) {
                 $content += [Environment]::NewLine
@@ -266,8 +267,10 @@ function Set-RepositoryConfig {
         $origin = ($originOutput -join '').Trim()
         $acceptedOrigins = @(
             $script:ExpectedOrigin,
+            'git@github-nella:nvey2397/nella-vey.git',
             'git@github.com:nvey2397/nella-vey.git',
-            'https://github.com/nvey2397/nella-vey.git'
+            'https://github.com/nvey2397/nella-vey.git',
+            'https://github.com/nvey2397/nvey2397.git'
         )
         if ($origin -notin $acceptedOrigins) {
             throw "Unexpected origin URL '$origin'; refusing to replace it."
@@ -344,7 +347,8 @@ function Test-SshConfiguration {
 
 function Add-SshKeyPromptFree {
     param(
-        [Parameter(Mandatory)][string]$PrivateKeyPath
+        [Parameter(Mandatory)][string]$PrivateKeyPath,
+        [Parameter(Mandatory)][string]$ExpectedFingerprint
     )
 
     $sshAgent = Get-Command ssh-agent.exe -ErrorAction SilentlyContinue
@@ -353,14 +357,23 @@ function Add-SshKeyPromptFree {
         throw 'OpenSSH agent and ssh-add were not found.'
     }
 
+    $identities = @(& $sshAdd.Source -l -E sha256 2>&1)
+    $identityStatus = $LASTEXITCODE
+    if ($identityStatus -eq 0 -and ($identities -join ' ') -match [regex]::Escape($ExpectedFingerprint)) {
+        return
+    }
+    if ($identityStatus -notin @(0, 1)) {
+        throw 'Could not inspect the Windows OpenSSH Agent identities.'
+    }
+
     $askpassId = [Guid]::NewGuid().ToString('N')
     $askpassPath = Join-Path $env:TEMP ('nella-ssh-askpass-' + $askpassId + '.cmd')
     $askpassScriptPath = Join-Path $env:TEMP ('nella-ssh-askpass-' + $askpassId + '.ps1')
     $askpass = @'
 $ErrorActionPreference = 'Stop'
-$secretsPath = Join-Path $env:USERPROFILE '_grynibor-secrets\gmail-coworkers-secrets.json'
+$secretsPath = Join-Path $env:USERPROFILE '_grynibor-secrets\.virtual-coworker-secrets.json'
 $data = Get-Content -LiteralPath $secretsPath -Raw | ConvertFrom-Json
-[Console]::Out.Write($data.accounts.'gmail-agent-01'.password)
+[Console]::Out.Write($data.accounts.'virtual-coworker-01'.github.ssh_authentication_key.passphrase)
 '@
     $passphraseBytes = $null
     try {
@@ -475,7 +488,7 @@ Test-SshConfiguration -PrivateKeyPath $sshPrivatePath -PublicKeyPath $sshPublicP
 Set-AgentConfig
 Set-RepositoryConfig
 Install-PreCommitHook
-Add-SshKeyPromptFree -PrivateKeyPath $sshPrivatePath
+Add-SshKeyPromptFree -PrivateKeyPath $sshPrivatePath -ExpectedFingerprint ([string]$sshMetadata.fingerprint)
 Invoke-GpgPreset -Account $script:Account
 Test-GpgSigning -Fingerprint ([string]$script:Account.github.gpg_signing_key.fingerprint)
 Write-Output 'Nella Vey local Git, SSH, and prompt-free GPG signing settings are configured and verified.'
